@@ -7,6 +7,10 @@ let logPollInterval = null;
 const refreshBtn = document.getElementById('refresh-btn');
 const runBtn = document.getElementById('run-pipeline-btn');
 const terminal = document.getElementById('terminal-stream');
+const runAuthDialog = document.getElementById('run-auth-dialog');
+const runAuthForm = document.getElementById('run-auth-form');
+const runTriggerToken = document.getElementById('run-trigger-token');
+const runAuthCancel = document.getElementById('run-auth-cancel');
 const clearLogBtn = document.getElementById('clear-log-btn');
 const copyLogBtn = document.getElementById('copy-log-btn');
 const lastUpdatedText = document.getElementById('last-updated-text');
@@ -61,9 +65,9 @@ async function fetchStats() {
     const data = await res.json();
 
     // Update Queues (Capacity max 10)
-    updateQueueUI('tt', data.queues?.tiktok || { count: 0, limit: 10 });
-    updateQueueUI('ig', data.queues?.instagram || { count: 0, limit: 10 });
-    updateQueueUI('x', data.queues?.x || { count: 0, limit: 10 });
+    updateQueueUI('tt', data.queues?.tiktok || { count: null, limit: 10, status: 'unknown' });
+    updateQueueUI('ig', data.queues?.instagram || { count: null, limit: 10, status: 'unknown' });
+    updateQueueUI('x', data.queues?.x || { count: null, limit: 10, status: 'unknown' });
 
     // Update Manifest Counts
     shortsCount.textContent = data.manifest?.existing_shorts || 0;
@@ -85,25 +89,33 @@ async function fetchStats() {
 }
 
 function updateQueueUI(prefix, qData) {
-  const count = qData.count || 0;
+  const count = Number(qData.count);
   const limit = qData.limit || 10;
-  const pct = Math.min(100, Math.round((count / limit) * 100));
-  const freeSlots = Math.max(0, limit - count);
+  const known = qData.status !== 'unknown' && qData.count !== null && Number.isFinite(count);
+  const pct = known ? Math.min(100, Math.round((count / limit) * 100)) : 0;
+  const freeSlots = known ? Math.max(0, limit - count) : null;
 
   const pill = document.getElementById(`${prefix}-pill`);
   const bar = document.getElementById(`${prefix}-bar`);
   const slots = document.getElementById(`${prefix}-slots-text`);
+  const status = document.getElementById(`${prefix}-status`);
 
-  if (pill) pill.textContent = `${count} / ${limit}`;
+  if (pill) pill.textContent = known ? `${count} / ${limit}` : `— / ${limit}`;
   if (bar) {
     bar.style.width = `${pct}%`;
-    if (pct >= 90) {
+    if (!known) {
+      bar.style.background = 'linear-gradient(90deg, #f59e0b, #ef4444)';
+    } else if (pct >= 90) {
       bar.style.background = 'linear-gradient(90deg, #f59e0b, #ef4444)';
     } else {
       bar.style.background = 'linear-gradient(90deg, #38bdf8, #00f0ff)';
     }
   }
-  if (slots) slots.textContent = `${freeSlots} slots available`;
+  if (slots) slots.textContent = known ? `${freeSlots} slots available` : 'Queue status unavailable';
+  if (status) {
+    status.textContent = known ? 'Verified' : 'Unverified';
+    status.className = known ? 'status-ready' : 'status-unknown';
+  }
 }
 
 function updateHealthDot(elementId, isHealthy) {
@@ -121,12 +133,56 @@ function updateHealthDot(elementId, isHealthy) {
   }
 }
 
+function requestTriggerToken() {
+  return new Promise(resolve => {
+    let onSubmit;
+    let onClose;
+    let onCancel;
+    const cleanup = () => {
+      runAuthForm.removeEventListener('submit', onSubmit);
+      runAuthDialog.removeEventListener('close', onClose);
+      runAuthCancel.removeEventListener('click', onCancel);
+    };
+
+    onSubmit = event => {
+      event.preventDefault();
+      const token = runTriggerToken.value.trim();
+      runTriggerToken.value = '';
+      cleanup();
+      runAuthDialog.close();
+      resolve(token || null);
+    };
+    onClose = () => {
+      cleanup();
+      runTriggerToken.value = '';
+      resolve(null);
+    };
+    onCancel = () => runAuthDialog.close();
+
+    runAuthForm.addEventListener('submit', onSubmit);
+    runAuthDialog.addEventListener('close', onClose);
+    runAuthCancel.addEventListener('click', onCancel);
+    runAuthDialog.showModal();
+    runTriggerToken.focus();
+  });
+}
+
 // Execute Pipeline Run
 async function executeRun() {
   if (isRunning) return;
 
   isRunning = true;
   runBtn.disabled = true;
+  runnerBadge.textContent = 'Authorizing';
+  runnerBadge.style.color = '#f59e0b';
+  runnerBadge.style.borderColor = '#f59e0b';
+  let triggerToken = await requestTriggerToken();
+  if (!triggerToken) {
+    appendTerminalLine('[SYSTEM] Pipeline trigger cancelled.', 'warn');
+    finishRun();
+    return;
+  }
+
   runBtn.innerHTML = `
     <svg class="spinner" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="animation: spin 1s linear infinite;">
       <circle cx="12" cy="12" r="10" stroke-opacity="0.25"></circle>
@@ -143,12 +199,15 @@ async function executeRun() {
   try {
     const res = await fetch('/api/run', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${triggerToken}`
+      },
       body: JSON.stringify({ mode: selectedMode })
     });
 
-    if (!res.ok) throw new Error(`Execution failed with HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Execution failed with HTTP ${res.status}`);
     if (data.message) {
       appendTerminalLine(`[CLOUD] ${data.message}`, data.dispatched !== false ? 'success' : 'warn');
     }
@@ -161,6 +220,8 @@ async function executeRun() {
   } catch (err) {
     appendTerminalLine(`[ERROR] Execution trigger failed: ${err.message}`, 'error');
     finishRun();
+  } finally {
+    triggerToken = '';
   }
 }
 
@@ -313,4 +374,3 @@ setInterval(fetchStats, 15000); // Poll stats every 15s
 const style = document.createElement('style');
 style.innerHTML = `@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`;
 document.head.appendChild(style);
-

@@ -14,12 +14,15 @@ on:
           - all
           - shorts
           - podcasts
+          - dry-run
+          - validate-only
 
 permissions:
   contents: write
 
 jobs:
   run-pipeline:
+    if: ${{ github.event_name != 'schedule' || vars.ENABLE_UNATTENDED_POSTING == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -40,6 +43,23 @@ jobs:
         run: |
           npm install -g @bufferapp/cli
 
+      - name: Configure and validate Buffer CLI
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'dry-run' }}
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY || secrets.BUFFER_ACCESS_TOKEN }}
+          BUFFER_ORGANIZATION_ID: ${{ secrets.BUFFER_ORGANIZATION_ID }}
+        run: |
+          if [ -z "$BUFFER_API_KEY" ]; then
+            echo "::error::Set BUFFER_API_KEY (or BUFFER_ACCESS_TOKEN) in GitHub Actions secrets."
+            exit 1
+          fi
+          if [ -z "$BUFFER_ORGANIZATION_ID" ]; then
+            echo "::error::Set BUFFER_ORGANIZATION_ID in GitHub Actions secrets."
+            exit 1
+          fi
+          buffer config set organizationId "$BUFFER_ORGANIZATION_ID" >/dev/null
+          buffer channels list --output json >/dev/null
+
       - name: Install System FFmpeg & Fonts
         run: |
           sudo apt-get update
@@ -57,6 +77,7 @@ jobs:
           BUFFER_ORGANIZATION_ID: ${{ secrets.BUFFER_ORGANIZATION_ID }}
           BUFFER_PROFILE_IDS: ${{ secrets.BUFFER_PROFILE_IDS }}
           BUFFER_PROFILE_MAP_JSON: ${{ secrets.BUFFER_PROFILE_MAP_JSON }}
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_EXISTING_FOLDER_ID: ${{ secrets.GDRIVE_EXISTING_FOLDER_ID || '1OSrOtufSLN4DAFb1t9o8yPntzn3wdSdt' }}
           GOOGLE_SHEET_WEBHOOK_URL: ${{ secrets.GOOGLE_SHEET_WEBHOOK_URL }}
           RSS_BENS_BYTES: ${{ secrets.RSS_BENS_BYTES || 'https://anchor.fm/s/10c2c6674/podcast/rss' }}
@@ -70,6 +91,7 @@ jobs:
           python main.py --mode "$MODE"
 
       - name: Commit & Push Updated Manifest & Quizzes
+        if: always() && !cancelled()
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"

@@ -70,8 +70,15 @@ def load_manifest() -> dict:
                 data["raw_media"] = []
             if "podcast_episodes" not in data:
                 data["podcast_episodes"] = []
+            if "delivery_ledger" not in data or not isinstance(data["delivery_ledger"], dict):
+                data["delivery_ledger"] = {}
             return data
-    return {"existing_shorts": [], "raw_media": [], "podcast_episodes": []}
+    return {
+        "existing_shorts": [],
+        "raw_media": [],
+        "podcast_episodes": [],
+        "delivery_ledger": {},
+    }
 
 def save_manifest(manifest: dict):
     os.makedirs(os.path.dirname(config.MANIFEST_PATH), exist_ok=True)

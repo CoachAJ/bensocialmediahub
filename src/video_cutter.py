@@ -14,7 +14,14 @@ def get_media_duration_seconds(file_path: str) -> float:
         file_path
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
         if res.returncode == 0 and res.stdout.strip():
             return float(res.stdout.strip())
     except Exception:
@@ -133,6 +140,12 @@ def render_vertical_short(
         output_path
     ]
 
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if result.returncode != 0:
         raise RuntimeError(f"FFmpeg render failed with code {result.returncode}:\n{result.stderr}")

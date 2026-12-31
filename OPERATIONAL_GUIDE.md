@@ -89,7 +89,7 @@ py -3.12 main.py --mode podcasts --max 1
 ```powershell
 py -3.12 main.py --mode dry-run
 ```
-*Tests feeds, folder connections, and credentials without rendering video or consuming Buffer queue slots.*
+*Safe no-op: it does not scan feeds or Drive, process media, call Buffer, or write to Sheets.*
 
 ---
 
@@ -109,9 +109,9 @@ Open your browser (Chrome, Edge, Safari, Firefox) and navigate to:
 👉 **`http://localhost:5000`**
 
 ### Dashboard Features:
-1. **Buffer Queue Gauges**: Live visual circular meters for TikTok, Instagram, and X showing queued posts (`X / 10`) and free slots.
+1. **Buffer Queue Status**: Queue cards show counts only when a supported read path can verify them; unavailable data is shown as unavailable, not as zero.
 2. **One-Click Run Button**: Click **"Run Engine Now"** to trigger the engine directly from your browser.
-3. **Mode Selector**: Choose between `Full Auto Sync`, `Google Drive Shorts Only`, `Podcast Feeds Only`, or `Dry Run / Diagnostics`.
+3. **Mode Selector**: Choose between `Full Auto Sync`, `Google Drive Shorts Only`, `Podcast Feeds Only`, read-only `validate-only`, or the safe no-op `dry-run`.
 4. **Live Terminal Stream**: A real-time console window displaying pipeline stages (`[DRIVE]`, `[GEMINI]`, `[FFMPEG]`, `[BUFFER]`, `[SHEETS]`).
 5. **Interactive Skool Quiz Preview**: Live preview card showing the generated interactive quiz module.
 6. **Hotline & Branding Header**: Quick display of Pharmacist Ben's Academy link and coach hotline `(855) 835-2777`.
@@ -128,21 +128,39 @@ GitHub Actions acts as your automated robot in the cloud. It runs daily without 
 
 ### What GitHub Actions Does During Each Run:
 1. Boots an Ubuntu Linux virtual machine.
-2. Sets up Python 3.11 and Node.js 20.
+2. Sets up Python 3.11 and Node.js 22.
 3. Installs system FFmpeg, DejaVu fonts, and project dependencies.
-4. Executes `python main.py --mode all`.
-5. Checks Google Drive folder and RSS feeds for new unprocessed content.
-6. Cuts video, calls Gemini 3.6 Flash, and schedules posts to Buffer.
-7. Dispatches live rows to your Google Sheet.
-8. Commits the updated manifest (`data/processed.json`) and generated quiz embeds (`output/quizzes/`) back to GitHub so files are never processed twice.
+4. Configures and validates the Buffer CLI organization before content processing.
+5. Executes `python main.py --mode all`.
+6. Checks Google Drive folder and RSS feeds for new unprocessed content.
+7. Cuts video, calls Gemini, and queues posts through the Buffer CLI.
+8. Dispatches audit rows to your Google Sheet.
+9. Commits the updated manifest (`data/processed.json`) and generated quiz embeds (`output/quizzes/`) back to GitHub.
+
+The workflow requires `BUFFER_API_KEY` (or the supported `BUFFER_ACCESS_TOKEN`
+alias), `BUFFER_ORGANIZATION_ID`, and the configured channel IDs in GitHub
+Actions secrets. A Buffer preflight failure stops the run before media
+processing. `GDRIVE_SERVICE_ACCOUNT_JSON` is passed as a secret to the runner;
+share private Drive folders with the service account rather than making them
+public. A `Queued` audit result means Buffer accepted a queue request, not that
+the destination platform has published or verified the post.
+
+Scheduled posting stays paused unless the repository variable
+`ENABLE_UNATTENDED_POSTING` is explicitly set to `true`. Keep it unset until
+the live Buffer CLI path, media requirements, and old failed/draft backlog
+have been reviewed. A manual non-dry-run dispatch can still queue posts.
 
 ### How to Trigger a Cloud Run Manually from GitHub:
 1. Visit your repository: [https://github.com/CoachAJ/bensocialmediahub](https://github.com/CoachAJ/bensocialmediahub).
 2. Click on the **Actions** tab at the top.
 3. In the left sidebar, click **Pharmacist Ben Promotion Engine Pipeline**.
 4. Click the **Run workflow** dropdown button (right side).
-5. Select the mode (`all`, `shorts`, or `podcasts`) and click **Run workflow**.
+5. Select the mode (`all`, `shorts`, `podcasts`, `dry-run`, or `validate-only`) and click **Run workflow**.
 6. Click the running workflow to watch real-time cloud terminal output.
+
+Use `validate-only` after configuring GitHub secrets to check Buffer CLI
+organization access and queue readability without scanning content or creating
+posts. `dry-run` is a no-op and does not make Buffer calls.
 
 ---
 
@@ -160,12 +178,14 @@ Your Master Hub dashboard is configured for continuous deployment on Netlify.
 2. Click on your site (**Ben Social Media Hub**).
 3. Click the live site URL (`https://<your-site-name>.netlify.app`).
 
-### Enabling 1-Click Cloud Triggers from Netlify:
-To allow the **"Run Engine Now"** button on the public Netlify website to trigger your GitHub Actions runner:
-1. Generate a GitHub Personal Access Token (classic) with `repo` scope at: [https://github.com/settings/tokens](https://github.com/settings/tokens).
-2. In Netlify, go to **Site configuration > Environment variables**.
-3. Add a variable named `GH_PAT` with your token value.
-4. Now, clicking "Run Engine Now" on Netlify will trigger the GitHub cloud runner remotely.
+### Enabling Operator-Authenticated Cloud Triggers from Netlify:
+The dashboard trigger is disabled unless both server-side tokens are configured:
+1. Create a fine-grained GitHub token restricted to `CoachAJ/bensocialmediahub` with only the Actions permission needed to dispatch workflows.
+2. In Netlify, go to **Site configuration > Environment variables** and set `GH_PAT` to that GitHub token.
+3. Set `RUN_TRIGGER_TOKEN` to a separate high-entropy operator secret. The dashboard asks for it in a password field on each manual run; it is sent over HTTPS and is not saved in browser storage.
+4. Deploy the updated Netlify function. Without `RUN_TRIGGER_TOKEN`, manual dispatch returns 503 and no GitHub workflow is started.
+
+Do not put either token in dashboard JavaScript, a URL, logs, or chat. CORS is not authentication; the function independently validates the operator token and accepts only POST requests with an allowed workflow mode. If the Netlify trigger is not configured, start runs directly from the signed-in GitHub Actions page.
 
 ---
 
@@ -216,9 +236,10 @@ The engine is built around the **Buffer Free Tier** requirements:
 * **X (Twitter)**: Profile ID `6aa77855ea19ca0bde3b9e83` (`BenFuchsAcademy`)
 
 ### Operational Rules:
-1. **10-Post Queue Cap**: The engine automatically inspects your queue before posting. If a channel already has 10 scheduled posts, it skips dispatching to that channel until older posts are published, avoiding API rejections.
-2. **Direct Video Attachments**: Buffer's GraphQL API requires direct streaming URLs in `assets: [{ video: { url: "..." } }]`. The engine passes high-speed direct download URLs from Google Drive so that all posts on TikTok, Instagram, and X contain the actual video file.
-3. **Platform Tailored Copy**:
+1. **10-Post Queue Cap**: The engine checks the Buffer CLI queue before dispatch. If queue status cannot be verified, it fails closed instead of assuming the queue is empty.
+2. **Delivery Status**: `Queued` means Buffer accepted the item. A draft, rejected request, or unverified result is not counted as queued. Existing errors and drafts are not automatically cleaned up or bulk-retried.
+3. **Direct Video Attachments**: Buffer receives direct public media URLs in its supported CLI request. Verify media requirements per destination before retrying an errored asset.
+4. **Platform Tailored Copy**:
    - **TikTok**: High-impact curiosity hook + "link in bio" CTA.
    - **Instagram Reels**: Detailed educational breakdown + hashtags + "link in bio" CTA.
    - **X (Twitter)**: Punchy summary under 250 characters + direct clickable URL (`pharmacistbensacademy.com/podcasts`) + hotline `(855) 835-2777`.
@@ -249,25 +270,30 @@ Your Google Apps Script Webhook is active at:
 
 ## 11. Troubleshooting & Maintenance Playbook
 
-### Problem 1: "Buffer queue is full (10 posts)"
-* **Cause**: Buffer Free plan allows 10 pending scheduled posts per profile.
-* **Solution**: You don't have to do anything! The engine will automatically pause new dispatches to that channel. Once Buffer publishes older posts and creates free slots, the engine will resume scheduling automatically.
+### Problem 1: Buffer CLI reports a missing organization or a 401
+* **Cause**: The CLI organization is not configured, or the API path/key used by the workflow is not accepted.
+* **Solution**: Check the GitHub Actions secrets `BUFFER_API_KEY` and `BUFFER_ORGANIZATION_ID`. The workflow configures the organization and validates the CLI before processing. Never paste the API key into logs or chat.
 
-### Problem 2: "I added a new video to Google Drive, but it didn't schedule"
+### Problem 2: "Buffer queue is full (10 posts)" or queue status is unknown
+* **Cause**: The channel has reached its queue cap, or the CLI could not verify the queue.
+* **Solution**: A full queue is deferred; an unknown queue is treated as an error. Inspect Buffer read-only before deciding whether to retry or remove anything.
+
+### Problem 3: "I added a new video to Google Drive, but it didn't schedule"
 * **Check**:
   1. Open `data/processed.json`. Check if the filename or ID is listed under `existing_shorts`. If you want to force re-processing, remove that filename from `data/processed.json`.
-  2. Verify that the file in Google Drive has permissions set to "Anyone with the link can view".
+  2. Verify that `GDRIVE_SERVICE_ACCOUNT_JSON` is set in GitHub Actions secrets and that the Drive folder is shared with that service account.
 
-### Problem 3: "How do I clear the manifest to re-test from scratch?"
+### Problem 4: "How do I clear the manifest to re-test from scratch?"
 * Reset `data/processed.json` to an empty state:
   ```json
   {
     "existing_shorts": [],
-    "podcast_episodes": []
+    "podcast_episodes": [],
+    "delivery_ledger": {}
   }
   ```
 
-### Problem 4: "Port 5000 is already in use when running server.py"
+### Problem 5: "Port 5000 is already in use when running server.py"
 * Another process or an earlier daemon is using port 5000.
 * In PowerShell, run:
   ```powershell

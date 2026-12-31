@@ -77,14 +77,14 @@
                   <div class="channel-desc">9:16 Video + Hooks</div>
                 </div>
               </div>
-              <span class="queue-pill" id="tt-pill">0 / 10</span>
+              <span class="queue-pill" id="tt-pill">— / 10</span>
             </div>
             <div class="meter-bar-container">
               <div class="meter-bar" id="tt-bar" style="width: 0%;"></div>
             </div>
             <div class="card-footer-stats">
-              <span id="tt-slots-text">10 slots available</span>
-              <span class="status-ready" id="tt-status">Ready</span>
+              <span id="tt-slots-text">Queue status unavailable</span>
+              <span class="status-unknown" id="tt-status">Unverified</span>
             </div>
           </div>
 
@@ -98,14 +98,14 @@
                   <div class="channel-desc">Reels + Link in Bio</div>
                 </div>
               </div>
-              <span class="queue-pill" id="ig-pill">0 / 10</span>
+              <span class="queue-pill" id="ig-pill">— / 10</span>
             </div>
             <div class="meter-bar-container">
               <div class="meter-bar" id="ig-bar" style="width: 0%;"></div>
             </div>
             <div class="card-footer-stats">
-              <span id="ig-slots-text">10 slots available</span>
-              <span class="status-ready" id="ig-status">Ready</span>
+              <span id="ig-slots-text">Queue status unavailable</span>
+              <span class="status-unknown" id="ig-status">Unverified</span>
             </div>
           </div>
 
@@ -119,14 +119,14 @@
                   <div class="channel-desc">Motion Video & Direct URL</div>
                 </div>
               </div>
-              <span class="queue-pill" id="x-pill">0 / 10</span>
+              <span class="queue-pill" id="x-pill">— / 10</span>
             </div>
             <div class="meter-bar-container">
               <div class="meter-bar" id="x-bar" style="width: 0%;"></div>
             </div>
             <div class="card-footer-stats">
-              <span id="x-slots-text">10 slots available</span>
-              <span class="status-ready" id="x-status">Ready</span>
+              <span id="x-slots-text">Queue status unavailable</span>
+              <span class="status-unknown" id="x-status">Unverified</span>
             </div>
           </div>
 
@@ -197,11 +197,19 @@
                 </div>
               </label>
 
+              <label class="mode-option" data-mode="validate-only">
+                <input type="radio" name="run-mode" value="validate-only">
+                <div class="mode-details">
+                  <strong>Read-only Buffer Check</strong>
+                  <span>Verify organization and queues; do not process or post</span>
+                </div>
+              </label>
+
               <label class="mode-option" data-mode="dry-run">
                 <input type="radio" name="run-mode" value="dry-run">
                 <div class="mode-details">
-                  <strong>Dry Run / Diagnostics</strong>
-                  <span>Test APIs without posting</span>
+                  <strong>Safe No-op</strong>
+                  <span>No ingestion, API calls, or publishing</span>
                 </div>
               </label>
             </div>
@@ -365,6 +373,19 @@
       <div>Pharmacist Ben's Social Media Hub &bull; Driving to <a href="https://pharmacistbensacademy.com" target="_blank">PharmacistBensAcademy.com</a> &bull; Coach Hotline: <a href="tel:8558352777">(855) 835-2777</a></div>
     </footer>
   </div>
+
+  <dialog id="run-auth-dialog" class="run-auth-dialog" aria-labelledby="run-auth-title">
+    <form id="run-auth-form" method="dialog">
+      <h2 id="run-auth-title">Authorize Pipeline Run</h2>
+      <p>Enter the operator trigger token configured in Netlify. It is sent only with this request and is not saved.</p>
+      <label for="run-trigger-token">Operator trigger token</label>
+      <input id="run-trigger-token" type="password" autocomplete="off" required>
+      <div class="run-auth-actions">
+        <button type="button" id="run-auth-cancel" class="secondary-btn">Cancel</button>
+        <button type="submit" class="primary-execute-btn">Authorize &amp; Run</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="app.js"></script>
 </body>
