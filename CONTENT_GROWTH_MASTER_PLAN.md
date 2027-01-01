@@ -355,14 +355,16 @@ bulk-retry or clear the current Buffer backlog as part of diagnosis.
 
 ### Hub Hardening and Intake Portal Status
 
-The first hardening pass is pushed to `main`. The owner ran `validate-only`
-successfully: Buffer read access and queue checks passed for three channels;
-the run did not process or queue content. `ENABLE_UNATTENDED_POSTING` is unset.
-A single homepage X post was later published manually in Buffer. That confirms
-the Buffer web UI can publish, but it does not test the GitHub Actions CLI
-write path. The new one-item pilot and article-site scaffolding are local and
-have not been pushed or deployed. Netlify's latest deployment has not been
-independently verified.
+The hardening, intake, pilot, and article-site changes are pushed to `main`.
+The owner ran `validate-only` successfully: Buffer read access and queue checks
+passed for three channels; the run did not process or queue content. GitHub
+Actions also ran `validate-intake` successfully and confirmed read-only access
+to the private article folder without listing or downloading files.
+`ENABLE_UNATTENDED_POSTING` is unset. A single homepage X post was later
+published manually in Buffer. That confirms the Buffer web UI can publish, but
+it does not test the GitHub Actions CLI write path. The public `/articles/` and
+`/feed.xml` routes return HTTP 200; the Netlify dashboard's environment and
+latest deployment have not been independently verified.
 
 - GitHub Actions configures the Buffer CLI's default organization and checks
   the CLI before processing. The publisher uses the CLI only; it no longer
@@ -422,27 +424,28 @@ before its manual trigger can be used.
 
 ### Article Inbox Location
 
-Create a new private folder in the Google Drive account managed for Ben:
+Use the private folder in the Google Drive account managed for Ben:
 
 `My Drive / Pharmacist Ben Article Inbox`
 
-Do not reuse `GDRIVE_EXISTING_FOLDER_ID`; that setting is for the existing
-short-video intake. Share the article folder with Ben's upload account as
-Editor and the service-account email as Viewer. Keep it private. Configure
-`GDRIVE_ARTICLE_INBOX_FOLDER_ID` in GitHub Actions Secrets and in Netlify's
-server-side environment variables. The folder ID enables a Drive link; it is
-not a substitute for Drive permissions. The current Article Desk is a doorway
-to Drive, not a direct-upload service or an article publisher.
+The folder is private and separate from `GDRIVE_EXISTING_FOLDER_ID`, which is
+for the existing short-video intake. It is shared with Ben's upload account as
+Editor and the article-intake service account as Viewer. The folder ID and
+service-account credential are configured in GitHub Actions Secrets, and the
+cloud `validate-intake` run passed. The folder ID still needs to be present in
+Netlify's server-side environment variables for the Article Desk link. The
+current Article Desk is a doorway to Drive, not a direct-upload service or an
+article publisher.
 
 ### Phase 1: Secure and Stabilize
 
-The pushed hardening and Buffer read-only validation are complete. Remaining
-work: verify the Netlify deploy, configure and read-only validate the private
-article folder, add actionable run reporting/alerts, and test one bounded
-pipeline write using a newly approved source. Do not enable unattended posting
-or run the legacy `all` mode as a test. Separate feed freshness from campaign
-priorities and confirm Ben's contribution and distribution rights for each
-source before packaging it.
+The pushed hardening, Buffer read-only validation, private Drive setup, and
+cloud `validate-intake` run are complete. Remaining work: verify the Netlify
+deployment and set the Article Desk folder ID there, add actionable run
+reporting/alerts, and test one bounded pipeline write using a newly approved
+source. Do not enable unattended posting or run the legacy `all` mode as a
+test. Separate feed freshness from campaign priorities and confirm Ben's
+contribution and distribution rights for each source before packaging it.
 
 ### Checklist #6: Distribution and Alerts
 

@@ -206,24 +206,26 @@ does not make Buffer calls.
 ### Private Article Inbox and Article Desk
 
 The Article Desk is available at `/article-intake.html` on the Hub. It opens a
-dedicated Google Drive folder; it does not upload files through Netlify. Create
-the folder at:
+dedicated private Google Drive folder; it does not upload files through
+Netlify. The folder is:
 
 `My Drive / Pharmacist Ben Article Inbox`
 
-Keep this folder private. Give Ben's upload account Editor access and the
-Google service account Viewer access. Do not reuse the existing shorts folder
-or make the article folder public.
+Keep this folder private. It is shared with Ben's upload account as Editor and
+the article-intake service account as Viewer. Do not reuse the existing shorts
+folder or make the article folder public.
 
-Configure `GDRIVE_ARTICLE_INBOX_FOLDER_ID` in GitHub Actions Secrets and in
-Netlify's server-side environment variables. The ID enables the page link;
-Google Drive permissions provide the actual access control. Keep
-`GDRIVE_SERVICE_ACCOUNT_JSON` only in GitHub Actions Secrets. Until article
-ingestion is connected, uploading a file merely stores it in Drive; it does
-not publish or queue it. The separate PharmacistBen.com site now builds an
-`/articles/` archive and excerpt-first `/feed.xml`, but its public catalog is
-empty. See `ARTICLE_PUBLISHING.md` in that site's repository for the
-publication-input rules.
+`GDRIVE_ARTICLE_INBOX_FOLDER_ID` and `GDRIVE_SERVICE_ACCOUNT_JSON` are already
+configured in GitHub Actions Secrets, and the cloud `validate-intake` run
+passed. Configure `GDRIVE_ARTICLE_INBOX_FOLDER_ID` in Netlify's server-side
+environment variables so the deployed Article Desk can render the private Drive
+link. The ID enables the page link; Google Drive permissions provide the actual
+access control. Keep `GDRIVE_SERVICE_ACCOUNT_JSON` out of Netlify and public
+assets. Until article ingestion is connected, uploading a file merely stores it
+in Drive; it does not publish or queue it. The separate PharmacistBen.com site
+now builds an `/articles/` archive and excerpt-first `/feed.xml`, but its
+public catalog is empty. See `ARTICLE_PUBLISHING.md` in that site's repository
+for the publication-input rules.
 
 ### Extra Channel Readiness
 
