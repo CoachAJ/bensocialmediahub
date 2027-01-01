@@ -84,5 +84,16 @@
     "03ab255a-79b3-4e51-b323-ee7b4bf04ee8",
     "f180f5d2-e81d-4384-ba95-4dc3d4a62753"
   ],
-  "visual_style_counter": 139
+  "visual_style_counter": 139,
+  "delivery_ledger": {
+    "95a683b2741a307d866ed46ce88bdb182eeaabae5daba6e9f0dc46345de18cfc": {
+      "source_type": "manual-pilot",
+      "source_id": "861949daf8041d55de2167c82167c3f023d4872071b8398a54a6473118485173",
+      "unit_id": "single-text-post",
+      "channel_id": "6aa77855ea19ca0bde3b9e83",
+      "status": "queued",
+      "updated_at": "2027-01-01T02:12:04.201834+00:00",
+      "post_id": "6b370b74bb0f54f22d322926"
+    }
+  }
 }
