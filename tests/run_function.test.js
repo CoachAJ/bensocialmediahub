@@ -96,12 +96,35 @@ test("dispatches validate-only without altering the requested mode", async () =>
   );
 });
 
+test("dispatches read-only article inbox validation without Buffer publishing", async () => {
+  await withEnvironment(
+    { RUN_TRIGGER_TOKEN: "expected", GH_PAT: "github-test-token" },
+    async () => {
+      const originalFetch = global.fetch;
+      let dispatchBody;
+      global.fetch = async (_url, options) => {
+        dispatchBody = JSON.parse(options.body);
+        return { status: 204, ok: true };
+      };
+      try {
+        const result = await handler(event("POST", { mode: "validate-intake" }, "expected"));
+        assert.equal(result.statusCode, 200);
+        assert.equal(dispatchBody.inputs.mode, "validate-intake");
+      } finally {
+        global.fetch = originalFetch;
+      }
+    },
+  );
+});
+
 test("rejects invalid modes", async () => {
   await withEnvironment(
     { RUN_TRIGGER_TOKEN: "expected", GH_PAT: "github-test-token" },
     async () => {
-      const result = await handler(event("POST", { mode: "publish-everything" }, "expected"));
-      assert.equal(result.statusCode, 400);
+      for (const mode of ["publish-everything", "pilot"]) {
+        const result = await handler(event("POST", { mode }, "expected"));
+        assert.equal(result.statusCode, 400);
+      }
     },
   );
 });

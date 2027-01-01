@@ -48,10 +48,10 @@ exports.handler = async function(event, context) {
     queues: bufferQueues,
     manifest: manifestCounts,
     health: {
-      gemini: Boolean(process.env.GEMINI_API_KEY),
+      gemini: null,
       buffer: null,
-      drive: Boolean(process.env.GDRIVE_EXISTING_FOLDER_ID || process.env.GDRIVE_SERVICE_ACCOUNT_JSON),
-      rss: true
+      drive: null,
+      rss: null
     },
     current_status: "idle",
     deployment: "Netlify Cloud Master Hub"

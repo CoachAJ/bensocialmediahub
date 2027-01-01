@@ -28,6 +28,9 @@ class Config(BaseModel):
     GDRIVE_EXISTING_FOLDER_ID: str = Field(
         default_factory=lambda: os.getenv("GDRIVE_EXISTING_FOLDER_ID", "1OSrOtufSLN4DAFb1t9o8yPntzn3wdSdt")
     )
+    GDRIVE_ARTICLE_INBOX_FOLDER_ID: str = Field(
+        default_factory=lambda: os.getenv("GDRIVE_ARTICLE_INBOX_FOLDER_ID", "")
+    )
     GDRIVE_RAW_FOLDER_ID: str = Field(default_factory=lambda: os.getenv("GDRIVE_RAW_FOLDER_ID", ""))
     GDRIVE_OUTPUT_FOLDER_ID: str = Field(default_factory=lambda: os.getenv("GDRIVE_OUTPUT_FOLDER_ID", ""))
     GOOGLE_SHEET_ID: str = Field(default_factory=lambda: os.getenv("GOOGLE_SHEET_ID", ""))

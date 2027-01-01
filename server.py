@@ -3,11 +3,12 @@ import sys
 import json
 import subprocess
 import threading
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 from http.server import SimpleHTTPRequestHandler, HTTPServer
 
 PORT = 5000
 DASHBOARD_DIR = os.path.join(os.path.dirname(__file__), "dashboard")
+ALLOWED_RUN_MODES = {"all", "shorts", "podcasts", "dry-run", "validate-only", "validate-intake"}
 
 # Global runner state
 CURRENT_RUN = {
@@ -29,6 +30,8 @@ class HubRequestHandler(SimpleHTTPRequestHandler):
             self.handle_api_stats()
         elif path == "/api/logs":
             self.handle_api_logs(parsed)
+        elif path == "/api/article-inbox":
+            self.handle_api_article_inbox()
         else:
             # Fall back to serving static files from dashboard directory
             super().do_GET()
@@ -57,11 +60,11 @@ class HubRequestHandler(SimpleHTTPRequestHandler):
         quiz_dir = os.path.join(os.path.dirname(__file__), "output", "quizzes")
         quiz_count = len(os.listdir(quiz_dir)) if os.path.exists(quiz_dir) else 0
 
-        # 3. Buffer Queues (Try live query or default free slots)
+        # 3. Buffer queues stay unknown until the CLI confirms a count.
         buffer_queues = {
-            "tiktok": {"count": 2, "limit": 10},
-            "instagram": {"count": 3, "limit": 10},
-            "x": {"count": 1, "limit": 10}
+            "tiktok": {"count": None, "limit": 10, "status": "unknown"},
+            "instagram": {"count": None, "limit": 10, "status": "unknown"},
+            "x": {"count": None, "limit": 10, "status": "unknown"}
         }
         
         try:
@@ -71,7 +74,9 @@ class HubRequestHandler(SimpleHTTPRequestHandler):
             for pid, platform in mapping.items():
                 if platform in buffer_queues:
                     count = get_channel_queue_count(pid)
-                    buffer_queues[platform]["count"] = count
+                    if count is not None:
+                        buffer_queues[platform]["count"] = count
+                        buffer_queues[platform]["status"] = "verified"
         except Exception:
             pass
 
@@ -88,15 +93,24 @@ class HubRequestHandler(SimpleHTTPRequestHandler):
                 "quizzes": quiz_count
             },
             "health": {
-                "gemini": bool(gemini_key),
-                "buffer": bool(buffer_token),
-                "drive": bool(gdrive_creds),
-                "rss": True
+                "gemini": None if gemini_key else False,
+                "buffer": None if buffer_token else False,
+                "drive": None if gdrive_creds else False,
+                "rss": None
             },
             "current_status": CURRENT_RUN["status"]
         }
 
         self.send_json(response_payload)
+
+    def handle_api_article_inbox(self):
+        from src.config import config
+
+        folder_id = config.GDRIVE_ARTICLE_INBOX_FOLDER_ID.strip()
+        payload = {"configured": bool(folder_id)}
+        if folder_id:
+            payload["folderUrl"] = f"https://drive.google.com/drive/folders/{quote(folder_id, safe='')}"
+        self.send_json(payload)
 
     def handle_api_logs(self, parsed):
         qs = parse_qs(parsed.query)
@@ -121,7 +135,10 @@ class HubRequestHandler(SimpleHTTPRequestHandler):
         except Exception:
             data = {}
 
-        mode = data.get("mode", "all")
+        mode = data.get("mode", "validate-only")
+        if mode not in ALLOWED_RUN_MODES:
+            self.send_json({"success": False, "error": "Unsupported pipeline mode."}, status=400)
+            return
 
         with RUN_LOCK:
             if CURRENT_RUN["status"] == "running":

@@ -353,9 +353,16 @@ correct status reporting, and address the media/FFmpeg errors. Verify the
 Buffer API key through the supported CLI path without exposing it. Do not
 bulk-retry or clear the current Buffer backlog as part of diagnosis.
 
-### Local Hardening (Not Deployed)
+### Hub Hardening and Intake Portal Status
 
-The first hardening pass is implemented locally and has not been deployed:
+The first hardening pass is pushed to `main`. The owner ran `validate-only`
+successfully: Buffer read access and queue checks passed for three channels;
+the run did not process or queue content. `ENABLE_UNATTENDED_POSTING` is unset.
+A single homepage X post was later published manually in Buffer. That confirms
+the Buffer web UI can publish, but it does not test the GitHub Actions CLI
+write path. The new one-item pilot and article-site scaffolding are local and
+have not been pushed or deployed. Netlify's latest deployment has not been
+independently verified.
 
 - GitHub Actions configures the Buffer CLI's default organization and checks
   the CLI before processing. The publisher uses the CLI only; it no longer
@@ -379,21 +386,100 @@ The first hardening pass is implemented locally and has not been deployed:
   validates the selected mode, and preserves `dry-run`. The dashboard queue
   readout no longer uses placeholder counts or the retired Buffer endpoint;
   it reports unavailable until a supported read-only source is connected.
+- The Article Desk page opens a private Drive inbox when configured. It does
+  not accept or store files itself. A read-only `validate-intake` mode checks
+  that the configured folder is an active Drive folder without listing or
+  downloading its contents.
+- The separate PharmacistBen.com site now has a polished `/articles/` archive,
+  a static article-page generator, and an excerpt-first `/feed.xml`. Entries
+  require an explicit `published` state, a stable slug, and a known date; raw
+  HTML is not accepted. The public catalog is empty, the RSS feed has no
+  article items, and Drive uploads do not populate or publish it yet.
+- Manual workflow dispatch defaults to `validate-only`, and runs are
+  serialized to avoid concurrent manifest and queue updates.
+- A GitHub-only `pilot` mode now gates a single text-only X post behind exact
+  operator-entered copy (280 characters maximum, exactly one canonical
+  PharmacistBen.com URL), an explicit approval checkbox, the expected channel
+  name, a verified queue, and exactly one configured X channel. It bypasses
+  Drive/RSS/media ingestion and uses the delivery ledger to avoid queuing the
+  same copy twice. This mode has only been tested with mocked Buffer
+  responses; no live pilot post has been sent through the pipeline.
+- GitHub Actions now receives a concise run summary with mode, source count,
+  Buffer attempts/acceptances, and issue count. Queue and service-health
+  indicators remain unknown until they can be verified; this is not yet a
+  monitor that reconciles a queued post against a platform's Sent history.
 
-Focused Python and Node tests use mocked Buffer/GitHub responses; no Buffer
-post, workflow dispatch, Netlify deploy, queue mutation, draft change, or
-publication was performed. The real Buffer CLI response shape and live API
-permissions still need an authorized, read-only validation before unattended
-posting resumes. The old drafts and failed Buffer entries remain untouched.
+Focused Python and Node tests use mocked Buffer/GitHub responses. The latest
+local Hub checks pass: 28 Python tests, 11 Node tests, workflow YAML parsing,
+and `git diff --check`. The website also passes `npm ci`, build, formatting,
+and audit; Playwright reports 55 passed and 3 expected skips. No pipeline
+publish test has been run through the GitHub Actions CLI. The manually
+published X post did not use the pipeline. The old Buffer drafts and failed
+entries remain untouched. Keep unattended posting disabled until a bounded
+pipeline write test, media review, and backlog reconciliation are complete.
 The Netlify dashboard needs a server-side `RUN_TRIGGER_TOKEN` configured
 before its manual trigger can be used.
 
+### Article Inbox Location
+
+Create a new private folder in the Google Drive account managed for Ben:
+
+`My Drive / Pharmacist Ben Article Inbox`
+
+Do not reuse `GDRIVE_EXISTING_FOLDER_ID`; that setting is for the existing
+short-video intake. Share the article folder with Ben's upload account as
+Editor and the service-account email as Viewer. Keep it private. Configure
+`GDRIVE_ARTICLE_INBOX_FOLDER_ID` in GitHub Actions Secrets and in Netlify's
+server-side environment variables. The folder ID enables a Drive link; it is
+not a substitute for Drive permissions. The current Article Desk is a doorway
+to Drive, not a direct-upload service or an article publisher.
+
 ### Phase 1: Secure and Stabilize
 
-Deploy and validate the local hardening, then add a single-writer guard and
-operational alerts. Separate feed freshness from campaign priorities and
-confirm Ben's contribution and distribution rights for each source before
-packaging it.
+The pushed hardening and Buffer read-only validation are complete. Remaining
+work: verify the Netlify deploy, configure and read-only validate the private
+article folder, add actionable run reporting/alerts, and test one bounded
+pipeline write using a newly approved source. Do not enable unattended posting
+or run the legacy `all` mode as a test. Separate feed freshness from campaign
+priorities and confirm Ben's contribution and distribution rights for each
+source before packaging it.
+
+### Checklist #6: Distribution and Alerts
+
+The safe foundation is in place: pipeline runs are serialized, a GitHub
+summary reports each run, and the dashboard does not invent queue or service
+health values. Remaining checklist #6 work depends on content and account
+setup:
+
+- The canonical article archive, static detail-page generator, and RSS feed
+  generator are built locally and tested. The catalog is empty and the site
+  is not deployed from these local changes. Import a small, verified article
+  pilot into the public catalog before syndication; the feed currently has no
+  article items.
+- List each managed property and confirm whether it can consume RSS. Start
+  with excerpts and canonical links, not automatic full-text copying.
+- The existing Buffer workspace still has three channels. A second workspace
+  requires Ben's/operator's selected platforms, account connections, separate
+  organization credentials, and an approved channel map. Facebook Page,
+  YouTube Shorts, and LinkedIn remain candidates, not connected destinations.
+- The candidate trio has distinct tradeoffs: Facebook Pages and LinkedIn
+  Pages support automatic publishing through Buffer; connecting a LinkedIn
+  Page requires Super Admin access. YouTube Shorts fits the existing vertical
+  clips, but Buffer's current help page says its Free plan uses notification
+  publishing (finish in the YouTube app); automatic publishing is on paid
+  plans and currently has a temporary 10-Shorts-per-day limit. Buffer
+  currently lists up to three channels on Free; Essentials is priced per
+  channel (currently $6/month monthly or $5/month equivalent billed yearly
+  for the first ten). Recheck plan limits and prices before connecting.
+  Official references:
+  [Buffer supported channels](https://support.buffer.com/articles/supported-channels-LM3P7Y4zsp),
+  [YouTube Shorts](https://support.buffer.com/articles/using-youtube-shorts-with-buffer-Jl8iR6jIck),
+  [LinkedIn](https://support.buffer.com/articles/using-linkedin-with-buffer-K7tRkGD3mH),
+  and [pricing](https://buffer.com/pricing).
+- GitHub run failures are visible in Actions and summaries. A dedicated email
+  or messaging alert and "queued but never published" reconciliation still
+  need a chosen notification destination and a supported read path for
+  platform outcomes.
 
 ### Phase 2: Article Intake Pilot
 
@@ -406,15 +492,17 @@ routine field.
 ### Phase 3: Archive Import and RSS
 
 Inventory the historical archive, resolve duplicates and dates, then publish
-the verified collection in manageable batches. Add the article RSS feed and
-test one managed property as a consumer. Verify that the feed points back to
-the canonical article and does not create unwanted full-text duplicates.
+the verified collection in manageable batches. The excerpt-first article RSS
+feed generator is ready, but the catalog is empty. Connect one confirmed
+managed property as a feed consumer and verify the canonical links before
+scaling out; do not copy full text by default.
 
 ### Phase 4: Canonical Site Publishing
 
-Add static article rendering to the existing `build.mjs` site. Publish the
-unchanged source with its approved technical wrapper; verify URLs, metadata,
-structured data, sitemap entries, and mobile readability before distribution.
+Static article rendering now uses the existing `build.mjs` architecture.
+Before the first public article, connect the private Drive intake and
+publication workflow, preserve the source file/hash, and verify the generated
+URL, metadata, structured data, sitemap entry, and mobile rendering.
 
 ### Phase 5: Ben-First Distribution
 
@@ -454,5 +542,7 @@ Treat search and AI citations as outcomes to measure, never promises.
 - Which verified bio, credentials, and author links may be published
 - The three additional social channels and the accounts authorized to connect
 - Whether the private Google Drive inbox is convenient for Ben
-- Who approves claims, images, canonical publication, and distribution
+- Which narrow exceptions require review (for example, changed claims,
+  uncertain dates, or unapproved images) while intact Ben-authored text can
+  move through the agreed routine path
 - Which calls to action belong on which article types and properties

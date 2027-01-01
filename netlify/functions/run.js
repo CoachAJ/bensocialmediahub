@@ -2,7 +2,8 @@ const crypto = require("crypto");
 
 const ACTIONS_URL = "https://github.com/CoachAJ/bensocialmediahub/actions";
 const DISPATCH_URL = "https://api.github.com/repos/CoachAJ/bensocialmediahub/actions/workflows/pipeline.yml/dispatches";
-const ALLOWED_MODES = new Set(["all", "shorts", "podcasts", "dry-run", "validate-only"]);
+// The one-item pilot needs additional reviewed copy input and stays GitHub-only.
+const ALLOWED_MODES = new Set(["all", "shorts", "podcasts", "dry-run", "validate-only", "validate-intake"]);
 
 function response(statusCode, payload, origin = "*") {
   return {

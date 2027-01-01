@@ -8,7 +8,7 @@ on:
       mode:
         description: 'Pipeline Run Mode'
         required: true
-        default: 'all'
+        default: 'validate-only'
         type: choice
         options:
           - all
@@ -16,9 +16,28 @@ on:
           - podcasts
           - dry-run
           - validate-only
+          - validate-intake
+          - pilot
+      pilot_text:
+        description: 'Exact public copy for one text-only X post; include one pharmacistben.com link'
+        required: false
+        type: string
+      pilot_channel_name:
+        description: 'Exact X channel name reviewed in Buffer'
+        required: false
+        type: string
+      pilot_approved:
+        description: 'Confirm you reviewed the exact copy and approve one Buffer queue request'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+
+concurrency:
+  group: pharmacistben-promotion-pipeline
+  cancel-in-progress: false
 
 jobs:
   run-pipeline:
@@ -44,7 +63,7 @@ jobs:
           npm install -g @bufferapp/cli
 
       - name: Configure and validate Buffer CLI
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'dry-run' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode != 'dry-run' && inputs.mode != 'validate-intake') }}
         env:
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY || secrets.BUFFER_ACCESS_TOKEN }}
           BUFFER_ORGANIZATION_ID: ${{ secrets.BUFFER_ORGANIZATION_ID }}
@@ -61,6 +80,7 @@ jobs:
           buffer channels list --output json >/dev/null
 
       - name: Install System FFmpeg & Fonts
+        if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode == 'all' || inputs.mode == 'shorts' || inputs.mode == 'podcasts') }}
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
@@ -77,8 +97,12 @@ jobs:
           BUFFER_ORGANIZATION_ID: ${{ secrets.BUFFER_ORGANIZATION_ID }}
           BUFFER_PROFILE_IDS: ${{ secrets.BUFFER_PROFILE_IDS }}
           BUFFER_PROFILE_MAP_JSON: ${{ secrets.BUFFER_PROFILE_MAP_JSON }}
+          PILOT_TEXT: ${{ inputs.pilot_text }}
+          PILOT_CHANNEL_NAME: ${{ inputs.pilot_channel_name }}
+          PILOT_APPROVED: ${{ inputs.pilot_approved }}
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_EXISTING_FOLDER_ID: ${{ secrets.GDRIVE_EXISTING_FOLDER_ID || '1OSrOtufSLN4DAFb1t9o8yPntzn3wdSdt' }}
+          GDRIVE_ARTICLE_INBOX_FOLDER_ID: ${{ secrets.GDRIVE_ARTICLE_INBOX_FOLDER_ID }}
           GOOGLE_SHEET_WEBHOOK_URL: ${{ secrets.GOOGLE_SHEET_WEBHOOK_URL }}
           RSS_BENS_BYTES: ${{ secrets.RSS_BENS_BYTES || 'https://anchor.fm/s/10c2c6674/podcast/rss' }}
           RSS_MINERAL_WAY: ${{ secrets.RSS_MINERAL_WAY || 'https://rss.libsyn.com/shows/562215/destinations/4859135.xml' }}
@@ -87,7 +111,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEALTH_COACH_PHONE: ${{ secrets.HEALTH_COACH_PHONE || '(855) 835-2777' }}
         run: |
-          MODE="${{ inputs.mode || 'all' }}"
+          MODE="${{ inputs.mode || 'validate-only' }}"
           python main.py --mode "$MODE"
 
       - name: Commit & Push Updated Manifest & Quizzes

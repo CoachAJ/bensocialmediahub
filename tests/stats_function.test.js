@@ -20,6 +20,9 @@ test("reports Buffer queue status as unknown without calling the retired REST AP
     const payload = JSON.parse(result.body);
     assert.equal(payload.queues.tiktok.status, "unknown");
     assert.equal(payload.queues.tiktok.count, null);
+    assert.equal(payload.health.buffer, null);
+    assert.equal(payload.health.drive, null);
+    assert.equal(payload.health.rss, null);
     assert.equal(urls.length, 1);
     assert.match(urls[0], /raw\.githubusercontent\.com/);
   } finally {

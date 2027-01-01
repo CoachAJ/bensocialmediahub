@@ -11,6 +11,7 @@ An automated, serverless promotional engine and interactive command center built
 3. **Dual-Track Content Ingestion**:
    - **Track 1: Existing Google Drive Shorts (<3 min)**: Slices 9:16 vertical video, burns top headline hooks and bottom CTA banners, and crafts platform copy.
    - **Track 2: Podcast RSS Feeds**: Ingests *Pharmacist Ben's Bytes*, *The Mineral Way*, and *The Art of Aging Well*, generating dynamic vertical audiograms/motion clips with animated audio waveforms.
+   - **Article Desk**: Opens a separate private Google Drive inbox for Ben-authored source files. Uploading does not publish an article.
 4. **Buffer Free Tier Queue Protection**: Monitors pending queue limits (max 10 posts per channel) and routes platform-specific copy (TikTok, Instagram, and character-safe X copy).
 5. **Interactive Skool Quizzes**: AI generates educational biological challenge quizzes and exports embeddable HTML cards for the Skool community.
 6. **Guarded Daily Runs**: GitHub Actions is scheduled for 12:00 UTC, but unattended runs stay paused until the repository variable `ENABLE_UNATTENDED_POSTING` is explicitly set to `true`.
@@ -74,6 +75,7 @@ cp .env.example .env
 | `BUFFER_PROFILE_IDS` | Comma-separated channel IDs (TikTok, Instagram, X) |
 | `GDRIVE_SERVICE_ACCOUNT_JSON` | Base64-encoded or raw JSON of Google Cloud Service Account |
 | `GDRIVE_EXISTING_FOLDER_ID` | Drive folder ID with pre-cut short videos |
+| `GDRIVE_ARTICLE_INBOX_FOLDER_ID` | Dedicated private Drive folder for original article submissions |
 | `GOOGLE_SHEET_ID` | Google Sheet ID for audit logging |
 
 ### 3. Launch the Master Hub Web Interface
@@ -87,6 +89,7 @@ From the Master Hub, you can:
 * See Buffer queue status without displaying a guessed zero when queue data is unavailable.
 * Check **Drive shorts inventory** and **podcast episodes monitored**.
 * Use **"Run Pipeline Now"** for an operator-authenticated dispatch. The dashboard asks for a Netlify `RUN_TRIGGER_TOKEN`; the `dry-run` mode is a safe no-op.
+* Open **Article Desk**, which links to a private Drive folder when its folder ID is configured in Netlify. Google Drive—not the public page—controls who can access files.
 
 ---
 
@@ -109,7 +112,18 @@ py -3.12 main.py --mode dry-run
 
 # Read-only Buffer organization and queue check; no content processing or posts
 py -3.12 main.py --mode validate-only
+
+# Read-only check that the private article inbox is an active Drive folder
+py -3.12 main.py --mode validate-intake
 ```
+
+The `pilot` mode is a separate, one-item text-only X check. It requires exact
+public copy, one canonical `https://pharmacistben.com` link, an explicit
+approval flag, and the exact name of the sole configured X channel. Use it
+only from the manual GitHub Actions form after reviewing the text; it is
+intentionally not available through the Netlify dashboard or scheduled runs. A `Queued` result
+means Buffer accepted the request, not that X published it. See the controlled
+pilot instructions in `OPERATIONAL_GUIDE.md`.
 
 ---
 
@@ -132,6 +146,7 @@ py -3.12 main.py --mode validate-only
    - `BUFFER_PROFILE_MAP_JSON`
    - `GDRIVE_SERVICE_ACCOUNT_JSON`
    - `GDRIVE_EXISTING_FOLDER_ID`
+   - `GDRIVE_ARTICLE_INBOX_FOLDER_ID`
    - `GDRIVE_RAW_FOLDER_ID`
    - `GDRIVE_OUTPUT_FOLDER_ID`
    - `GOOGLE_SHEET_ID`
@@ -143,4 +158,34 @@ For the optional Netlify dashboard trigger, keep `GH_PAT` and a separate
 `RUN_TRIGGER_TOKEN` in Netlify server-side environment variables. The dashboard
 requests the operator token for each manual run and does not store it. Without
 that token, the public function refuses to dispatch.
-4. The workflow will run automatically daily at 12:00 UTC (8:00 AM EST) and can also be triggered manually under the **Actions** tab anytime!
+
+### Private Article Inbox Setup
+
+Create a new folder in the Google Drive account you manage for Ben:
+
+`My Drive / Pharmacist Ben Article Inbox`
+
+Keep it separate from `GDRIVE_EXISTING_FOLDER_ID`, which is the existing-short
+video inbox. Share the article folder with Ben's upload account as Editor and
+the service-account email as Viewer. Do not enable public or "Anyone with the
+link" access.
+
+Set the folder ID as `GDRIVE_ARTICLE_INBOX_FOLDER_ID` in GitHub Actions Secrets
+and as a Netlify server-side environment variable with the same name. The ID is
+used to make the Article Desk link; Drive permissions still decide who can open
+the folder. Keep `GDRIVE_SERVICE_ACCOUNT_JSON` only in GitHub Actions Secrets.
+The Article Desk does not proxy or store uploaded files.
+
+After the folder is shared and configured, run `validate-intake`. It reads only
+the folder's metadata; it does not list, download, or publish any article.
+The current page is an upload doorway, not an article publisher. The
+PharmacistBen.com site now has an `/articles/` archive and excerpt-first
+`/feed.xml` generator, but its public article catalog is empty and is not
+connected to Drive yet. Uploading does not publish website pages or social
+posts.
+Scheduled posting remains paused unless the repository variable
+`ENABLE_UNATTENDED_POSTING` is explicitly set to `true`. Manual workflow
+dispatch defaults to `validate-only`; the `all`, `shorts`, and `podcasts` modes
+can queue real posts. GitHub's run summary reports source counts, Buffer
+acceptances, and issue count. Subscribe to GitHub Actions failure notifications
+for alerts; a post-queue publication reconciler is still future work.

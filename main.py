@@ -2,6 +2,9 @@ import os
 import sys
 import argparse
 import datetime
+import hashlib
+import re
+from urllib.parse import urlparse
 from src.config import config
 from src.buffer_publisher import (
     get_buffer_profiles,
@@ -16,35 +19,207 @@ def log_progress(stage: str, message: str):
     ts = datetime.datetime.now().strftime("%H:%M:%S")
     print(f"[{ts}] [{stage.upper()}] {message}", flush=True)
 
+
+def write_action_summary(
+    mode: str,
+    result: str,
+    work_items: int = 0,
+    dispatch_attempts: int = 0,
+    dispatch_successes: int = 0,
+    error_count: int = 0,
+):
+    summary_path = os.getenv("GITHUB_STEP_SUMMARY")
+    if not summary_path:
+        return
+
+    lines = [
+        "## Pharmacist Ben Promotion Engine",
+        "",
+        f"- Mode: `{mode}`",
+        f"- Result: {result}",
+        f"- Source items considered: {work_items}",
+        f"- Buffer attempts: {dispatch_attempts}",
+        f"- Buffer queue acceptances: {dispatch_successes}",
+        f"- Issues: {error_count}",
+        "",
+    ]
+    try:
+        with open(summary_path, "a", encoding="utf-8") as summary_file:
+            summary_file.write("\n".join(lines))
+    except OSError as exc:
+        log_progress("summary_warn", f"Could not write GitHub run summary ({type(exc).__name__}).")
+
+
+def validate_article_inbox() -> int:
+    folder_id = config.GDRIVE_ARTICLE_INBOX_FOLDER_ID.strip()
+    if not folder_id:
+        log_progress("drive_error", "GDRIVE_ARTICLE_INBOX_FOLDER_ID is not configured.")
+        write_action_summary("validate-intake", "Failed: inbox folder is not configured")
+        return 2
+    if not config.GDRIVE_SERVICE_ACCOUNT_JSON:
+        log_progress("drive_error", "GDRIVE_SERVICE_ACCOUNT_JSON is required to validate the private inbox.")
+        write_action_summary("validate-intake", "Failed: service account is not configured")
+        return 2
+
+    try:
+        from src.drive_sync import get_drive_service
+
+        folder = get_drive_service().files().get(
+            fileId=folder_id,
+            fields="id,name,mimeType,trashed",
+        ).execute()
+    except Exception as exc:
+        log_progress(
+            "drive_error",
+            f"Could not read the article inbox ({type(exc).__name__}); check the folder ID and service-account access.",
+        )
+        write_action_summary("validate-intake", "Failed: folder metadata could not be read")
+        return 2
+
+    if folder.get("mimeType") != "application/vnd.google-apps.folder" or folder.get("trashed"):
+        log_progress("drive_error", "The configured article inbox is not an active Google Drive folder.")
+        write_action_summary("validate-intake", "Failed: configured resource is not an active folder")
+        return 2
+
+    log_progress(
+        "drive_validated",
+        f"Read-only Drive validation succeeded for '{folder.get('name', 'article inbox')}'; no files were listed or downloaded.",
+    )
+    write_action_summary("validate-intake", "Passed")
+    return 0
+
+
+def validate_pilot_text(text: str) -> str | None:
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if len(text) > 280:
+        return None
+
+    canonical_urls = []
+    for candidate in re.findall(r"https://[^\s<>]+", text):
+        candidate = candidate.rstrip(".,!?;:)")
+        parsed = urlparse(candidate)
+        if (
+            parsed.scheme == "https"
+            and parsed.hostname == "pharmacistben.com"
+            and not parsed.username
+            and not parsed.password
+        ):
+            canonical_urls.append(candidate)
+    return canonical_urls[0] if len(canonical_urls) == 1 else None
+
+
 def run_pipeline(
     mode: str = "all",
     max_items_per_source: int = 2,
     visual_style: str = "alternate",
     max_clips: int = 3,
+    pilot_text: str = "",
+    pilot_channel_name: str = "",
+    pilot_approved: bool = False,
 ) -> int:
     log_progress("init", f"Starting Pharmacist Ben Promotion Engine in '{mode}' mode (Visual Style: {visual_style})...")
     if mode == "dry-run":
         log_progress("dry_run", "Dry run selected; no content processing or Buffer calls were made.")
+        write_action_summary(mode, "No-op")
         return 0
+
+    if mode == "validate-intake":
+        return validate_article_inbox()
+
+    pilot_destination_url = None
+    if mode == "pilot":
+        if (
+            os.getenv("GITHUB_ACTIONS", "").lower() != "true"
+            or os.getenv("GITHUB_EVENT_NAME", "") != "workflow_dispatch"
+        ):
+            log_progress("pilot_blocked", "The one-item X pilot is available only from a manual GitHub Actions run.")
+            write_action_summary(mode, "Blocked: manual GitHub Actions dispatch is required")
+            return 2
+        pilot_destination_url = validate_pilot_text(pilot_text)
+        if not pilot_approved:
+            log_progress("pilot_blocked", "The one-item X pilot requires explicit approval in the manual workflow input.")
+            write_action_summary(mode, "Blocked: explicit approval is required")
+            return 2
+        if not pilot_destination_url:
+            log_progress(
+                "pilot_blocked",
+                "The pilot needs one exact text-only post (280 characters max) containing exactly one HTTPS pharmacistben.com link.",
+            )
+            write_action_summary(mode, "Blocked: copy or canonical link is invalid")
+            return 2
+        if not pilot_channel_name.strip():
+            log_progress("pilot_blocked", "Enter the exact X channel name you reviewed in Buffer.")
+            write_action_summary(mode, "Blocked: expected X channel name is missing")
+            return 2
 
     if not config.BUFFER_ACCESS_TOKEN or not config.BUFFER_ORGANIZATION_ID:
         log_progress("buffer_error", "Buffer API key and organization ID are required; refusing to process content.")
+        write_action_summary(mode, "Failed: Buffer configuration is missing")
         return 2
 
     # Discover connected Buffer profiles and their platforms
-    profiles = [] if config.BUFFER_PROFILE_IDS else get_buffer_profiles()
+    profiles = (
+        get_buffer_profiles()
+        if mode == "pilot" or not config.BUFFER_PROFILE_IDS
+        else []
+    )
     profile_mapping = config.get_profile_mapping()
     
     # If no profile IDs in config, use discovered profile IDs
-    target_profiles = config.BUFFER_PROFILE_IDS or [p["id"] for p in profiles]
+    target_profiles = [
+        str(profile_id)
+        for profile_id in (
+            config.BUFFER_PROFILE_IDS or [p["id"] for p in profiles]
+        )
+    ]
     if not target_profiles:
         log_progress("buffer_error", "No Buffer channels are configured or discoverable.")
+        write_action_summary(mode, "Failed: no Buffer channels configured")
         return 2
+
+    pilot_channel_id = None
+    if mode == "pilot":
+        x_profiles = []
+        for profile in profiles:
+            profile_id = str(profile.get("id", ""))
+            service = str(profile.get("service", "")).lower()
+            mapped_service = str(profile_mapping.get(profile_id, "")).lower()
+            if (
+                profile_id in target_profiles
+                and (service in {"x", "twitter"} or mapped_service in {"x", "twitter"})
+            ):
+                x_profiles.append(profile)
+
+        if len(x_profiles) != 1:
+            log_progress(
+                "pilot_blocked",
+                "The pilot requires exactly one configured X channel in the current Buffer organization.",
+            )
+            write_action_summary(mode, "Blocked: X channel is missing or ambiguous")
+            return 2
+
+        pilot_channel_id = str(x_profiles[0]["id"])
+        channel_name = x_profiles[0].get("formatted_username") or "configured X channel"
+        if (
+            not x_profiles[0].get("formatted_username")
+            or str(channel_name).strip().lstrip("@").casefold()
+            != pilot_channel_name.strip().lstrip("@").casefold()
+        ):
+            log_progress(
+                "pilot_blocked",
+                "The configured X channel name does not match the channel name approved in the workflow input.",
+            )
+            write_action_summary(mode, "Blocked: X channel name mismatch")
+            return 2
+        target_profiles = [pilot_channel_id]
+        log_progress("pilot_target", f"One approved text-only post will target {channel_name} on X.")
 
     for profile_id in target_profiles:
         queue_count = get_channel_queue_count(profile_id)
         if queue_count is None:
             log_progress("buffer_error", f"Could not verify Buffer queue for channel {profile_id}; refusing to process content.")
+            write_action_summary(mode, "Failed: a Buffer queue could not be verified")
             return 2
 
     if mode == "validate-only":
@@ -52,27 +227,12 @@ def run_pipeline(
             "buffer_validated",
             f"Read-only Buffer validation succeeded for {len(target_profiles)} channel(s); no content was processed or queued.",
         )
+        write_action_summary(mode, "Passed")
         return 0
 
     log_progress("buffer", f"Targeting {len(target_profiles)} configured Buffer channels.")
 
-    from src.drive_sync import (
-        fetch_unprocessed_files,
-        download_file,
-        upload_public_clip,
-        load_manifest,
-        save_manifest,
-    )
-    from src.gemini_processor import analyze_raw_media, generate_captions_for_existing_short
-    from src.video_cutter import render_vertical_short
-    from src.audiogram_generator import render_audiogram_motion_video
-    from src.rss_ingest import (
-        fetch_unprocessed_podcast_episodes,
-        download_podcast_audio_sample,
-        download_podcast_image,
-    )
-    from src.image_generator import generate_clip_topic_image
-    from src.skool_generator import render_skool_quiz_embed
+    from src.drive_sync import load_manifest, save_manifest
     from src.sheets_reporter import log_event
 
     manifest = load_manifest()
@@ -145,6 +305,82 @@ def run_pipeline(
         log_event(now_str, item_name, content_type, f"Delivery {status}", post_id, destination_url)
         log_progress("buffer_error", f"{platform_type} delivery failed for {item_name}: {error_text}")
         return False
+
+    if mode == "pilot":
+        source_id = hashlib.sha256(pilot_text.encode("utf-8")).hexdigest()
+        previous = get_delivery_record(
+            manifest,
+            "manual-pilot",
+            source_id,
+            "single-text-post",
+            pilot_channel_id,
+        )
+        if previous:
+            if previous.get("status") == "queued":
+                log_progress(
+                    "pilot_skip",
+                    "This exact pilot copy was already accepted by Buffer for the X channel; no duplicate was attempted.",
+                )
+                write_action_summary(mode, "No-op: already accepted by Buffer")
+                return 0
+            log_progress(
+                "pilot_blocked",
+                "A previous pilot attempt has an unresolved Buffer outcome; reconcile it before retrying.",
+            )
+            write_action_summary(mode, "Failed: previous pilot outcome is unresolved", error_count=1)
+            return 1
+
+        try:
+            queued = dispatch_to_profile(
+                source_type="manual-pilot",
+                source_id=source_id,
+                unit_id="single-text-post",
+                profile_id=pilot_channel_id,
+                platform_type="x",
+                item_name="approved one-item X pipeline pilot",
+                content_type="pilot-text",
+                caption_tiktok="",
+                caption_instagram="",
+                post_x=pilot_text,
+                media_url="",
+                destination_url=pilot_destination_url,
+            )
+        except Exception as exc:
+            log_progress("pilot_error", f"Pilot dispatch stopped ({type(exc).__name__}).")
+            write_action_summary(mode, "Failed", work_items=1, error_count=1)
+            return 1
+
+        if not queued:
+            write_action_summary(
+                mode,
+                "Failed",
+                work_items=1,
+                dispatch_attempts=dispatch_attempts,
+                dispatch_successes=dispatch_successes,
+                error_count=max(1, len(pipeline_errors)),
+            )
+            return 1
+
+        write_action_summary(
+            mode,
+            "Queued to Buffer; destination publication is not verified",
+            work_items=1,
+            dispatch_attempts=dispatch_attempts,
+            dispatch_successes=dispatch_successes,
+        )
+        return 0
+
+    from src.drive_sync import fetch_unprocessed_files, download_file, upload_public_clip
+    from src.gemini_processor import analyze_raw_media, generate_captions_for_existing_short
+    from src.video_cutter import render_vertical_short
+    from src.audiogram_generator import render_audiogram_motion_video
+    from src.rss_ingest import (
+        fetch_unprocessed_podcast_episodes,
+        download_podcast_audio_sample,
+        download_podcast_image,
+    )
+    from src.image_generator import generate_clip_topic_image
+    from src.skool_generator import render_skool_quiz_embed
 
     # ==========================================
     # TRACK 1: Existing Google Drive Shorts (<3m)
@@ -404,24 +640,51 @@ def run_pipeline(
         )
         for error in pipeline_errors[:10]:
             log_progress("failure", error)
+        write_action_summary(
+            mode,
+            "Failed",
+            work_items,
+            dispatch_attempts,
+            dispatch_successes,
+            len(pipeline_errors),
+        )
         return 1
 
     if work_items == 0:
         log_progress("idle", "No new eligible content was found.")
     else:
         log_progress("complete", f"Queued {dispatch_successes} new Buffer delivery(s).")
+    write_action_summary(
+        mode,
+        "Idle" if work_items == 0 else "Completed",
+        work_items,
+        dispatch_attempts,
+        dispatch_successes,
+    )
     return 0
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Pharmacist Ben Promotion Engine Orchestrator")
     parser.add_argument(
         "--mode",
-        choices=["all", "shorts", "podcasts", "dry-run", "validate-only"],
-        default="all",
+        choices=["all", "shorts", "podcasts", "dry-run", "validate-only", "validate-intake", "pilot"],
+        default="validate-only",
         help="Execution mode",
     )
     parser.add_argument("--max", type=int, default=2, help="Max items per source to process")
     parser.add_argument("--max-clips", type=int, default=3, help="Max clips to extract per podcast episode")
+    parser.add_argument("--pilot-text", default=os.getenv("PILOT_TEXT", ""), help="Exact public copy for one approved text-only X pilot")
+    parser.add_argument(
+        "--pilot-channel-name",
+        default=os.getenv("PILOT_CHANNEL_NAME", ""),
+        help="Exact X channel name to match before an approved pilot can queue",
+    )
+    parser.add_argument(
+        "--pilot-approved",
+        action="store_true",
+        default=os.getenv("PILOT_APPROVED", "").strip().lower() == "true",
+        help="Explicitly approve the exact pilot copy for one X channel",
+    )
     parser.add_argument(
         "--style",
         choices=["topic", "alternate", "show"],
@@ -436,5 +699,8 @@ if __name__ == "__main__":
             max_items_per_source=args.max,
             visual_style=args.style,
             max_clips=args.max_clips,
+            pilot_text=args.pilot_text,
+            pilot_channel_name=args.pilot_channel_name,
+            pilot_approved=args.pilot_approved,
         )
     )

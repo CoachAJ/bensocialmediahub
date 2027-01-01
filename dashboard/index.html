@@ -44,6 +44,10 @@
         </a>
 
         <div class="external-links">
+          <a href="article-intake.html" class="nav-btn" title="Open Ben's private article intake page">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"></path><path d="M8 8h8M8 12h8M8 16h5"></path></svg>
+            Article Desk
+          </a>
           <a href="https://buffer.com" target="_blank" rel="noopener" class="nav-btn" title="Open Buffer Dashboard">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
             Buffer
@@ -169,12 +173,12 @@
               <span class="panel-badge" id="runner-state-badge">Engine Ready</span>
             </div>
             <p class="panel-desc">
-              Trigger automated ingestion, multimodal clip extraction, vertical 9:16 re-encoding, and Buffer scheduling directly from here.
+              Safe read-only checks are selected by default. The all, shorts, and podcast modes can process content and queue real posts.
             </p>
 
             <div class="mode-selector">
-              <label class="mode-option active" data-mode="all">
-                <input type="radio" name="run-mode" value="all" checked>
+              <label class="mode-option" data-mode="all">
+                <input type="radio" name="run-mode" value="all">
                 <div class="mode-details">
                   <strong>Full Auto Sync</strong>
                   <span>Shorts + 3 Podcast Feeds</span>
@@ -197,11 +201,19 @@
                 </div>
               </label>
 
-              <label class="mode-option" data-mode="validate-only">
-                <input type="radio" name="run-mode" value="validate-only">
+              <label class="mode-option active" data-mode="validate-only">
+                <input type="radio" name="run-mode" value="validate-only" checked>
                 <div class="mode-details">
                   <strong>Read-only Buffer Check</strong>
                   <span>Verify organization and queues; do not process or post</span>
+                </div>
+              </label>
+
+              <label class="mode-option" data-mode="validate-intake">
+                <input type="radio" name="run-mode" value="validate-intake">
+                <div class="mode-details">
+                  <strong>Read-only Article Inbox Check</strong>
+                  <span>Verify Drive folder access; do not list or download files</span>
                 </div>
               </label>
 

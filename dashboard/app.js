@@ -36,7 +36,7 @@ const quizzesCount = document.getElementById('quizzes-count');
 
 // Mode Selection Handler
 const modeOptions = document.querySelectorAll('.mode-option');
-let selectedMode = 'all';
+let selectedMode = 'validate-only';
 
 modeOptions.forEach(opt => {
   opt.addEventListener('click', () => {

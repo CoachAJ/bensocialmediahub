@@ -46,7 +46,7 @@ The system is engineered to run seamlessly across three distinct environments:
 | Environment | Primary Purpose | How It Runs |
 | :--- | :--- | :--- |
 | **Local Windows PC** | Instant on-demand execution, local dashboard, offline testing | Python 3.12 CLI (`main.py`) & Local Server (`server.py`) |
-| **GitHub Actions** | 100% automated 24/7 daily runs in the cloud (PC can be off) | Scheduled Ubuntu cron runner (`.github/workflows/pipeline.yml`) |
+| **GitHub Actions** | On-demand cloud runs; unattended schedule remains paused by default | Ubuntu workflow (`.github/workflows/pipeline.yml`) |
 | **Netlify** | Web-accessible Master Hub dashboard from any device or phone | Static frontend (`dashboard/`) with Serverless Functions (`netlify/functions/`) |
 
 ---
@@ -91,6 +91,41 @@ py -3.12 main.py --mode dry-run
 ```
 *Safe no-op: it does not scan feeds or Drive, process media, call Buffer, or write to Sheets.*
 
+#### 5. Read-only Article Inbox Check:
+```powershell
+py -3.12 main.py --mode validate-intake
+```
+*Checks only that the configured private Drive folder exists and is readable by the service account. It does not list or download files, process content, or call Buffer.*
+
+#### 6. One-item X Pipeline Pilot (only after approving the exact copy):
+
+This mode is a controlled test of the GitHub pipeline's Buffer write path. It
+does not scan Drive or RSS, process media, or touch the existing Buffer drafts
+and failures. It is not available from the Netlify dashboard.
+
+1. Choose one public PharmacistBen.com URL that has not already been used in a
+   recent post. Do not reuse the homepage copy that was already published.
+2. Write the exact text-only post, including exactly one
+   `https://pharmacistben.com` link. Keep it to 280 characters or fewer.
+   Treat the text entered into GitHub as public; do not paste an unpublished
+   article or private information.
+3. Open **GitHub > CoachAJ/bensocialmediahub > Actions > Pharmacist Ben
+   Promotion Engine Pipeline > Run workflow**.
+4. Select `pilot`, paste the exact copy into `pilot_text`, and enter the
+   exact X channel name shown in Buffer into `pilot_channel_name` (currently
+   `BenFuchsAcademy`). Check `pilot_approved` only after reviewing both.
+5. Click **Run workflow** once. The mode fails closed unless exactly one X
+   channel is configured, its displayed name matches your input, and its queue
+   can be checked. It records a successful Buffer acceptance in the delivery
+   ledger so the same exact copy is not queued twice by this pipeline.
+6. If GitHub says `Queued`, Buffer accepted the request; it does not prove X
+   published it. Check Buffer's status later. Do not retry an unknown result;
+   reconcile it first.
+
+Do not select `all`, `shorts`, or `podcasts` for this pilot; those modes can
+process multiple items and queue real posts. Keep `ENABLE_UNATTENDED_POSTING`
+unset. No GitHub pipeline write test has been run yet.
+
 ---
 
 ## 4. Master Hub Command Center UI
@@ -111,7 +146,7 @@ Open your browser (Chrome, Edge, Safari, Firefox) and navigate to:
 ### Dashboard Features:
 1. **Buffer Queue Status**: Queue cards show counts only when a supported read path can verify them; unavailable data is shown as unavailable, not as zero.
 2. **One-Click Run Button**: Click **"Run Engine Now"** to trigger the engine directly from your browser.
-3. **Mode Selector**: Choose between `Full Auto Sync`, `Google Drive Shorts Only`, `Podcast Feeds Only`, read-only `validate-only`, or the safe no-op `dry-run`.
+3. **Mode Selector**: The read-only `validate-only` mode is selected by default. `validate-intake` checks Drive folder metadata. The Netlify dashboard does not offer the X pilot; `all`, `shorts`, and `podcasts` can queue multiple real posts.
 4. **Live Terminal Stream**: A real-time console window displaying pipeline stages (`[DRIVE]`, `[GEMINI]`, `[FFMPEG]`, `[BUFFER]`, `[SHEETS]`).
 5. **Interactive Skool Quiz Preview**: Live preview card showing the generated interactive quiz module.
 6. **Hotline & Branding Header**: Quick display of Pharmacist Ben's Academy link and coach hotline `(855) 835-2777`.
@@ -131,7 +166,8 @@ GitHub Actions acts as your automated robot in the cloud. It runs daily without 
 2. Sets up Python 3.11 and Node.js 22.
 3. Installs system FFmpeg, DejaVu fonts, and project dependencies.
 4. Configures and validates the Buffer CLI organization before content processing.
-5. Executes `python main.py --mode all`.
+5. Executes the selected workflow mode. Manual runs default to `validate-only`;
+   scheduled `all` runs are paused unless `ENABLE_UNATTENDED_POSTING=true`.
 6. Checks Google Drive folder and RSS feeds for new unprocessed content.
 7. Cuts video, calls Gemini, and queues posts through the Buffer CLI.
 8. Dispatches audit rows to your Google Sheet.
@@ -149,18 +185,75 @@ Scheduled posting stays paused unless the repository variable
 `ENABLE_UNATTENDED_POSTING` is explicitly set to `true`. Keep it unset until
 the live Buffer CLI path, media requirements, and old failed/draft backlog
 have been reviewed. A manual non-dry-run dispatch can still queue posts.
+Each run writes a concise GitHub Actions summary. GitHub account notification
+settings determine whether workflow failures reach your email; the pipeline
+does not yet reconcile queued posts against later platform publication status.
 
 ### How to Trigger a Cloud Run Manually from GitHub:
 1. Visit your repository: [https://github.com/CoachAJ/bensocialmediahub](https://github.com/CoachAJ/bensocialmediahub).
 2. Click on the **Actions** tab at the top.
 3. In the left sidebar, click **Pharmacist Ben Promotion Engine Pipeline**.
 4. Click the **Run workflow** dropdown button (right side).
-5. Select the mode (`all`, `shorts`, `podcasts`, `dry-run`, or `validate-only`) and click **Run workflow**.
+5. Select the mode (`validate-only` is the safe default; `validate-intake` checks Drive access). The `all`, `shorts`, and `podcasts` modes can queue multiple real posts; `pilot` can queue one exact, approved X post.
 6. Click the running workflow to watch real-time cloud terminal output.
 
 Use `validate-only` after configuring GitHub secrets to check Buffer CLI
 organization access and queue readability without scanning content or creating
-posts. `dry-run` is a no-op and does not make Buffer calls.
+posts. Use `validate-intake` to verify the private article folder's metadata
+read access without listing or downloading content. `dry-run` is a no-op and
+does not make Buffer calls.
+
+### Private Article Inbox and Article Desk
+
+The Article Desk is available at `/article-intake.html` on the Hub. It opens a
+dedicated Google Drive folder; it does not upload files through Netlify. Create
+the folder at:
+
+`My Drive / Pharmacist Ben Article Inbox`
+
+Keep this folder private. Give Ben's upload account Editor access and the
+Google service account Viewer access. Do not reuse the existing shorts folder
+or make the article folder public.
+
+Configure `GDRIVE_ARTICLE_INBOX_FOLDER_ID` in GitHub Actions Secrets and in
+Netlify's server-side environment variables. The ID enables the page link;
+Google Drive permissions provide the actual access control. Keep
+`GDRIVE_SERVICE_ACCOUNT_JSON` only in GitHub Actions Secrets. Until article
+ingestion is connected, uploading a file merely stores it in Drive; it does
+not publish or queue it. The separate PharmacistBen.com site now builds an
+`/articles/` archive and excerpt-first `/feed.xml`, but its public catalog is
+empty. See `ARTICLE_PUBLISHING.md` in that site's repository for the
+publication-input rules.
+
+### Extra Channel Readiness
+
+The current promotion workflow is configured for one Buffer organization. A
+second Buffer login is not automatically wired just by adding its credentials;
+it needs a separate, explicit workspace/channel map and a bounded test.
+
+Current Buffer candidates:
+
+- Facebook Page: supports automatic publishing; this must be a Page you manage,
+  not a personal profile.
+- LinkedIn Page: supports automatic publishing; you need Super Admin access
+  to connect the Page.
+- YouTube Shorts: fits the existing vertical clips, but Buffer's current Free
+  plan uses a phone notification and requires finishing the post in YouTube.
+  Automatic publishing is on paid plans, with a temporary published limit of
+  10 Shorts per channel per day noted by Buffer.
+
+Buffer currently lists a Free plan with up to three channels; Essentials is
+priced per channel. Check the current [Buffer pricing](https://buffer.com/pricing)
+before opening a second account or upgrading. Its rules can change.
+
+### Run Alerts and Delivery Truth
+
+Each GitHub Action now writes a summary with the mode, number of source items,
+Buffer attempts/queue acceptances, and issue count. Failed runs appear as
+failed in GitHub Actions. Enable GitHub Actions failure notifications in your
+GitHub account if you want email alerts. A queued item is not a published or
+verified item; automated reconciliation against the platform's Sent history
+and a separate email/Slack destination are not connected yet.
 
 ---
 
